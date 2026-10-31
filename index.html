@@ -158,7 +158,7 @@
   <span><span id="dayIc"></span> <b id="dayNum">Day 1</b></span>
   <span><span id="clockIc"></span> <b id="clock">3:30</b></span>
   <span id="repBox"><b id="repFace"></b> <b id="rep">25</b></span>
-  <span id="goodwillBox" title="Goodwill: refills every morning. Angry customers take a slot away, happy ones restore it — empty brings the mob"><span id="goodwillSlots"><span class="slot on"></span><span class="slot on"></span><span class="slot on"></span><span class="slot on"></span><span class="slot on"></span></span></span>
+  <span id="goodwillBox" title="Goodwill: refills every morning. Angry customers take a slot away; every 8 happy customers restore one — empty brings the mob"><span id="goodwillSlots"><span class="slot on"></span><span class="slot on"></span><span class="slot on"></span><span class="slot on"></span><span class="slot on"></span></span><span id="goodwillProg"></span></span>
   <span><button id="musicBtn" style="padding:4px 8px; font-size:13px;" title="Music"></button></span>
   <span><button id="colBtn" style="padding:4px 10px; font-size:13px;"><span id="colIc"></span> <b id="colCount">0/100</b></button></span>
   <span id="buildTag" style="opacity:.55; font-size:11px;"></span>
@@ -191,6 +191,7 @@
   <div class="panel storybar" id="restockPanel" style="display:none;">
     <h2><span class="doorIc"></span> A knock at the door…</h2>
     <p id="restockBody"></p>
+    <div id="restockRows"></div>
     <div class="row"><button class="primary" id="restockYes">Deal</button><button id="restockNo">No thanks</button></div>
   </div>
 
@@ -360,6 +361,8 @@ let day = 1, dayStartCoins = 200;
 let reputation = 25;                 // ⭐ start ~25; −1 per declined sale / patience walkout; +1 at a 10% chance per happy customer (Roy, 2026-10-17)
 const GOODWILL_MAX = 5;
 let goodwill = GOODWILL_MAX;         // five HUD slots — yellow bars, not hearts (Roy, 2026-10-18): angry customers empty one, happy customers restore one; empty means the mob
+const GOODWILL_RECOVER_EVERY = 8;    // predictable recovery (Roy, 2026-10-31, from the Codex gameplay review): every 8th happy customer restores a slot — supersedes the 2026-10-18 rule that a slot returned only on a reputation bump
+let goodwillProgress = 0;            // happy customers counted toward the next slot; only accrues while a slot is missing
 const slotsHTML = (n, total) => '<span class="slot on"></span>'.repeat(n) + '<span class="slot"></span>'.repeat(Math.max(0, total - n));
 function gainGoodwill() {
   if (goodwill >= GOODWILL_MAX) return;
@@ -384,9 +387,15 @@ function repDown(c) {
 // customer has a 10% chance to bump reputation, with a boop and a smiley.
 let floaters = [];   // little rising emoji (😊 on a rep bump)
 function happyCustomer(c) {
+  // Predictable goodwill recovery (Roy, 2026-10-31): EVERY happy customer
+  // counts toward the next slot — no roll. Decoupled from reputation below.
+  if (goodwill < GOODWILL_MAX) {
+    goodwillProgress++;
+    if (goodwillProgress >= GOODWILL_RECOVER_EVERY) { goodwillProgress = 0; gainGoodwill(); }
+    else refreshHUD();
+  }
   if (Math.random() >= 0.10) return;
   reputation = Math.min(100, reputation + 1);
-  gainGoodwill();   // a goodwill slot comes back only when reputation actually goes up (Roy, 2026-10-18)
   refreshHUD(); sfx('boop'); hudPop('repBox', 'hudgood');
   if (c) { floaters.push({ x: c.x, y: c.y - 48, t: 0, face: true }); floaters.push({ x: c.x + 14, y: c.y - 62, t: 0, arrow: 'up' }); bursts.push(makeBurst(c.x, c.y - 30, '#7dd87d', '✚')); }
 }
@@ -509,7 +518,14 @@ function makeBook(genre, special, titled) {
 }
 function appraisalRange(book) {
   const spread = (book.special ? 0.45 : 0.35) * (upgrades.appraisal ? 0.5 : 1);   // appraisal course halves it
-  return [Math.max(1, Math.round(book.value * (1 - spread))), Math.round(book.value * (1 + spread))];
+  // Imperfect appraisal (Roy, 2026-10-31, from the Codex gameplay review): the
+  // range is offset by a fixed per-book error, so its midpoint no longer gives
+  // the true value away — the estimate can sit high or low, and the true value
+  // hides off-centre. Rolled ONCE per book (and saved with it): re-opening the
+  // haggle can't re-roll it. The course shrinks the error as well as the spread.
+  if (book.appErr == null) book.appErr = rf(-1, 1) * (book.special ? 0.25 : 0.18) * (upgrades.appraisal ? 0.4 : 1);
+  const centre = book.value * (1 + book.appErr);
+  return [Math.max(1, Math.round(centre - book.value * spread)), Math.round(centre + book.value * spread)];
 }
 // ---------- Collections (Roy, 2026-10-16) ----------
 // 100 collectible books in themed sets of 2-5: 50 fiction (purple), 50
@@ -727,7 +743,7 @@ function reset() {
   stats = freshStats();
   day = 1; dayStartCoins = coins;
   reputation = 25;   // new run: reputation NEVER carries (Roy, 2026-10-17: on bankruptcy only furniture and the cat are carried forward — supersedes the 2026-10-16 carry-over rule)
-  goodwill = GOODWILL_MAX; endingKind = null; mob = []; wonRun = false;
+  goodwill = GOODWILL_MAX; goodwillProgress = 0; endingKind = null; mob = []; wonRun = false;
   startNetWorth = coins + Object.values(shelfStock).flat().filter(Boolean).reduce((a, b) => a + (b.cost || 0), 0);
   player = { x: 480, y: 385, speed: 235 * SPEED_MULT, target: null };
   document.getElementById('tallyPanel').style.display = 'none';
@@ -813,7 +829,7 @@ loadMeta();
 function saveRunSnapshot() {
   try {
     localStorage.setItem(RUN_KEY, JSON.stringify({
-      day, coins, reputation, goodwill, upgrades, casePlan, shelfStock, carry, catGiftDay, wonRun,
+      day, coins, reputation, goodwill, goodwillProgress, upgrades, casePlan, shelfStock, carry, catGiftDay, wonRun,
       marketingActive, stats, startNetWorth, dayStartCoins, px: player.x, py: player.y
     }));
   } catch (e) {}
@@ -826,7 +842,7 @@ function resyncSnapshot() {   // after a Night Market purchase (Codex review, 20
   try { localStorage.setItem(RUN_KEY, JSON.stringify(sn)); } catch (e) {}
 }
 function restoreRun(snap) {
-  day = snap.day; coins = snap.coins; reputation = snap.reputation; goodwill = snap.goodwill == null ? GOODWILL_MAX : Math.max(0, Math.min(GOODWILL_MAX, snap.goodwill)); catGiftDay = snap.catGiftDay || 0; catGiftAt = -1; wonRun = !!snap.wonRun;
+  day = snap.day; coins = snap.coins; reputation = snap.reputation; goodwill = snap.goodwill == null ? GOODWILL_MAX : Math.max(0, Math.min(GOODWILL_MAX, snap.goodwill)); goodwillProgress = Math.max(0, Math.min(GOODWILL_RECOVER_EVERY - 1, snap.goodwillProgress || 0)); catGiftDay = snap.catGiftDay || 0; catGiftAt = -1; wonRun = !!snap.wonRun;
   upgrades = snap.upgrades; casePlan = snap.casePlan.slice(); keptCasePlan = casePlan.slice();
   keptCats = { cat: !!upgrades.cat, cat2: !!upgrades.cat2 };
   if (boughtEver.chair) upgrades.chair = true;   // the armchair is furniture — it conveys with the shop (Roy, 2026-10-18)
@@ -1318,6 +1334,7 @@ function refreshHUD() {
   $('rep').textContent = reputation;
   $('repFace').innerHTML = repFaceIc();
   $('goodwillSlots').innerHTML = slotsHTML(goodwill, GOODWILL_MAX);
+  $('goodwillProg').textContent = goodwill < GOODWILL_MAX ? ' ' + goodwillProgress + '/' + GOODWILL_RECOVER_EVERY + ' ' : '';
 }
 
 // Multi-day runs: the shop's state carries over. At closing, everything the
@@ -1337,7 +1354,7 @@ function applyUpgrades() {
 function startNextDay() {
   if ($('upgradesPanel').style.display === 'none') return;   // the ONLY way onward is the Night Market's button — a stray keypress must never skip wages/rent/bankruptcy (Codex review, 2026-10-18)
   day++;
-  goodwill = GOODWILL_MAX;   // a new day, a clean slate: goodwill refills to full every morning (Roy, 2026-10-19) — the mob now needs five angry customers in a SINGLE day
+  goodwill = GOODWILL_MAX; goodwillProgress = 0;   // a new day, a clean slate: goodwill refills to full every morning (Roy, 2026-10-19) — the mob now needs five angry customers in a SINGLE day
   marketingActive = marketingTonight;   // capture before applyUpgrades clears it
   applyUpgrades();
   customers = []; dayT = 0; spawnT = 1.2; over = false; haggle = null;
@@ -1424,28 +1441,63 @@ function restockStep() {
     // at retail (25/book) instead of the Mysterious Man's 30/book trap.
     const bySupplier = upgrades.supplier || upgrades.reliable;
     const perBook = upgrades.reliable ? 20 : bySupplier ? 25 : 30;   // Reliable Supplier restocks at 20 (Roy, 2026-10-18)
-    pendingRestock = { empty: emptySlots, total: emptySlots * perBook, perBook, bySupplier };
+    // Partial restocks (Roy, 2026-10-31, from the Codex gameplay review): once
+    // you have a supplier, you may fill only the shelves you pick — per-genre
+    // quantities, defaulting to a full fill. The Mysterious Man still deals
+    // all-or-nothing.
+    const picks = bySupplier ? {} : null;
+    if (picks) for (const g of activeGenres) picks[g] = capacityOf(g) - stockCount(g);
+    pendingRestock = { empty: emptySlots, total: emptySlots * perBook, perBook, bySupplier, picks };
     stats.restockBy = upgrades.reliable ? 'reliable' : bySupplier ? 'supplier' : 'man';
     const spaces = emptySlots + ' empty space' + (emptySlots === 1 ? '' : 's');
     $('restockBody').innerHTML = bySupplier
-      ? '<b>' + (upgrades.reliable ? 'RELIABLE SUPPLIER' : 'SLEAZY SUPPLIER') + ':</b> “Psst, friend. Gaps on the shelves — <b>' + spaces + '</b>. I fill every one tonight: <b>' + pendingRestock.perBook + '</b> ' + COIN + ' a book, and they sell for <b>25</b>. That’s <b>' + pendingRestock.total + '</b> ' + COIN + ' all in. Deal?”'
+      ? '<b>' + (upgrades.reliable ? 'RELIABLE SUPPLIER' : 'SLEAZY SUPPLIER') + ':</b> “Psst, friend. Gaps on the shelves — <b>' + spaces + '</b>. Pick which shelves I fill tonight: <b>' + pendingRestock.perBook + '</b> ' + COIN + ' a book, and they sell for <b>25</b>.”'
       : '<b>MYSTERIOUS MAN:</b> “Psst. Shelves are looking bare — <b>' + spaces + '</b>. I’ll fill every one tonight: <b>30</b> ' + COIN + ' a book. That’s <b>' + pendingRestock.total + '</b> ' + COIN + ' all in. Deal?”';   // Roy: he names only your cost, never the books' sell price — the trap stays hidden
-    $('restockYes').textContent = coins >= pendingRestock.total ? 'Deal — pay ' + pendingRestock.total : 'You can\'t afford ' + pendingRestock.total;
-    $('restockYes').disabled = coins < pendingRestock.total;
+    renderRestockRows();
+    syncRestockYes();
     sfx('knock'); stageVisitor(bySupplier ? 'sleazy' : 'man'); $('restockPanel').style.display = 'block';
     return;
   }
   proceedAfterRestock();
+}
+function restockChosen() {   // books currently chosen under pendingRestock (the picks, or every empty slot for the Man)
+  if (!pendingRestock) return 0;
+  if (!pendingRestock.picks) return pendingRestock.empty;
+  return activeGenres.reduce((a, g) => a + (pendingRestock.picks[g] || 0), 0);
+}
+function syncRestockYes() {
+  if (!pendingRestock) return;
+  const chosen = restockChosen(), total = chosen * pendingRestock.perBook;
+  pendingRestock.total = total;
+  $('restockYes').textContent = chosen === 0 ? 'Pick at least one book' : coins >= total ? 'Deal — pay ' + total : 'You can\'t afford ' + total;
+  $('restockYes').disabled = chosen === 0 || coins < total;
+}
+function renderRestockRows() {
+  const box = $('restockRows');
+  if (!pendingRestock || !pendingRestock.picks) { box.innerHTML = ''; return; }
+  box.innerHTML = activeGenres.filter(g => capacityOf(g) - stockCount(g) > 0).map(g =>
+    '<div class="row" style="justify-content:space-between; margin:4px 0;"><span><span class="swatch" style="background:' + GENRE_COLOR[g] + '"></span> ' + GENRE_NAME[g] + ' — ' + (capacityOf(g) - stockCount(g)) + ' empty</span>' +
+    '<span><button onclick="restockPick(\'' + g + '\',-1)">−</button> <b>' + (pendingRestock.picks[g] || 0) + '</b> <button onclick="restockPick(\'' + g + '\',1)">+</button></span></div>').join('');
+}
+function restockPick(g, d) {
+  if (!pendingRestock || !pendingRestock.picks) return;
+  const max = capacityOf(g) - stockCount(g);
+  pendingRestock.picks[g] = Math.max(0, Math.min(max, (pendingRestock.picks[g] || 0) + d));
+  renderRestockRows(); syncRestockYes();
 }
 
 let pendingRestock = null;
 $('restockYes').addEventListener('click', () => {
   if (!pendingRestock) return;
   releaseVisitor();
-  coins -= pendingRestock.total; refreshHUD();
-  stats.restocked = pendingRestock.empty; stats.restockCost = pendingRestock.total;
-  for (const g of activeGenres)
-    while (stockCount(g) < capacityOf(g)) { const b = makeBook(g, false); b.sellPrice = 25; b.cost = pendingRestock.perBook; if (!shelveBook(g, b)) break; }
+  const chosen = restockChosen(), total = chosen * pendingRestock.perBook;
+  coins -= total; refreshHUD();
+  stats.restocked = chosen; stats.restockCost = total;
+  for (const g of activeGenres) {
+    const want = pendingRestock.picks ? (pendingRestock.picks[g] || 0) : Infinity;   // no picks (the Man) = fill every empty slot, as before
+    let added = 0;
+    while (stockCount(g) < capacityOf(g) && added < want) { const b = makeBook(g, false); b.sellPrice = 25; b.cost = pendingRestock.perBook; if (!shelveBook(g, b)) break; added++; }
+  }
   pendingRestock = null;
   $('restockPanel').style.display = 'none';
   proceedAfterRestock();
@@ -1705,7 +1757,7 @@ const UPGRADES = [
   { id: 'supplier',  svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><rect x=\"14\" y=\"34\" width=\"32\" height=\"18\" rx=\"3\" fill=\"#7a3b8c\"/><rect x=\"26\" y=\"24\" width=\"8\" height=\"12\" fill=\"#e8b48c\"/><circle cx=\"30\" cy=\"19\" r=\"7.5\" fill=\"#e8b48c\"/><rect x=\"17\" y=\"13.5\" width=\"26\" height=\"3.6\" rx=\"1.8\" fill=\"#232028\"/><rect x=\"23\" y=\"5\" width=\"14\" height=\"9\" rx=\"2\" fill=\"#232028\"/><rect x=\"21.5\" y=\"18\" width=\"17\" height=\"4\" rx=\"2\" fill=\"#14100c\"/><rect x=\"41\" y=\"36\" width=\"11\" height=\"14\" rx=\"2\" fill=\"#ffd94a\" transform=\"rotate(14 46 43)\"/><text x=\"46.5\" y=\"46.5\" font-size=\"9\" font-weight=\"bold\" fill=\"#7a5410\" text-anchor=\"middle\" transform=\"rotate(14 46 43)\">$</text></svg>", name: 'Sleazy Book Supplier', unlock: 0, cost: 20, desc: 'Knows a guy — himself. He <b>replaces the Mysterious Man</b> for the nightly restock: <b>25</b> a book instead of the Man\'s 30. (The Man still collects the rent.)' },
   { id: 'marketing', svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><path d=\"M10 26 L34 16 L34 44 L10 34 Z\" fill=\"#c4503c\"/><rect x=\"6\" y=\"25\" width=\"5\" height=\"10\" rx=\"2\" fill=\"#8c3527\"/><path d=\"M16 35 L20 35 L22 47 L16 47 Z\" fill=\"#6e4630\"/><path d=\"M40 20 a14 14 0 0 1 0 20\" stroke=\"#ffd94a\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\"/><path d=\"M45 15 a21 21 0 0 1 0 30\" stroke=\"#ffd94a\" stroke-width=\"3\" fill=\"none\" stroke-linecap=\"round\" opacity=\".55\"/></svg>", name: 'Marketing', unlock: 0, cost: 20, service: true, desc: 'A flyer run, a sandwich board out front, chalk arrows on the sidewalk. Word gets around: <b>+5 reputation</b>. Once per night.' },
   { id: 'bookcase',  svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><rect x=\"12\" y=\"6\" width=\"36\" height=\"48\" fill=\"#7d5a30\"/><rect x=\"15\" y=\"9\" width=\"30\" height=\"42\" fill=\"#43301d\"/><line x1=\"15\" y1=\"23\" x2=\"45\" y2=\"23\" stroke=\"#96733d\" stroke-width=\"2.6\"/><line x1=\"15\" y1=\"37\" x2=\"45\" y2=\"37\" stroke=\"#96733d\" stroke-width=\"2.6\"/><rect x=\"18\" y=\"13\" width=\"5\" height=\"10\" fill=\"#4f7d4a\"/><rect x=\"24\" y=\"12\" width=\"5\" height=\"11\" fill=\"#7a9e43\"/><rect x=\"33\" y=\"13\" width=\"5\" height=\"10\" fill=\"#5a8c6e\"/><rect x=\"20\" y=\"27\" width=\"5\" height=\"10\" fill=\"#8a5fa0\"/><rect x=\"26\" y=\"26\" width=\"5\" height=\"11\" fill=\"#6a4a8c\"/><rect x=\"36\" y=\"27\" width=\"5\" height=\"10\" fill=\"#a06ab0\"/><rect x=\"19\" y=\"41\" width=\"5\" height=\"10\" fill=\"#4f7d4a\"/><rect x=\"30\" y=\"40\" width=\"5\" height=\"11\" fill=\"#8a5fa0\"/><rect x=\"37\" y=\"41\" width=\"5\" height=\"10\" fill=\"#7a9e43\"/></svg>", name: 'Bookcase Upgrade', unlock: 0, cost: 20, desc: 'Proper three-tier bookcases, built overnight. Each case holds <b>9 books</b> instead of 6.' },
-  { id: 'appraisal', svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><path d=\"M30 18 C24 13 16 13 10 15 V44 C16 42 24 42 30 47 Z\" fill=\"#f3e9d2\"/><path d=\"M30 18 C36 13 44 13 50 15 V44 C44 42 36 42 30 47 Z\" fill=\"#e9dcbc\"/><line x1=\"30\" y1=\"18\" x2=\"30\" y2=\"47\" stroke=\"#b09a6a\" stroke-width=\"2\"/><line x1=\"15\" y1=\"23\" x2=\"25\" y2=\"21\" stroke=\"#b09a6a\" stroke-width=\"2\"/><line x1=\"15\" y1=\"30\" x2=\"25\" y2=\"28\" stroke=\"#b09a6a\" stroke-width=\"2\"/><line x1=\"35\" y1=\"21\" x2=\"45\" y2=\"23\" stroke=\"#b09a6a\" stroke-width=\"2\"/><circle cx=\"37\" cy=\"35\" r=\"10.4\" fill=\"rgba(160,210,235,.35)\" stroke=\"#5a4326\" stroke-width=\"3.4\"/><line x1=\"44.4\" y1=\"42.4\" x2=\"52.4\" y2=\"50.4\" stroke=\"#5a4326\" stroke-width=\"4.6\" stroke-linecap=\"round\"/><circle cx=\"37\" cy=\"35\" r=\"4.2\" fill=\"#ffd94a\" stroke=\"#c9a227\" stroke-width=\"1.4\"/></svg>", name: 'Appraisal Course', unlock: 2, cost: 20, desc: 'Learn to price at a glance: appraisal ranges are roughly <b>halved</b>.' },
+  { id: 'appraisal', svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><path d=\"M30 18 C24 13 16 13 10 15 V44 C16 42 24 42 30 47 Z\" fill=\"#f3e9d2\"/><path d=\"M30 18 C36 13 44 13 50 15 V44 C44 42 36 42 30 47 Z\" fill=\"#e9dcbc\"/><line x1=\"30\" y1=\"18\" x2=\"30\" y2=\"47\" stroke=\"#b09a6a\" stroke-width=\"2\"/><line x1=\"15\" y1=\"23\" x2=\"25\" y2=\"21\" stroke=\"#b09a6a\" stroke-width=\"2\"/><line x1=\"15\" y1=\"30\" x2=\"25\" y2=\"28\" stroke=\"#b09a6a\" stroke-width=\"2\"/><line x1=\"35\" y1=\"21\" x2=\"45\" y2=\"23\" stroke=\"#b09a6a\" stroke-width=\"2\"/><circle cx=\"37\" cy=\"35\" r=\"10.4\" fill=\"rgba(160,210,235,.35)\" stroke=\"#5a4326\" stroke-width=\"3.4\"/><line x1=\"44.4\" y1=\"42.4\" x2=\"52.4\" y2=\"50.4\" stroke=\"#5a4326\" stroke-width=\"4.6\" stroke-linecap=\"round\"/><circle cx=\"37\" cy=\"35\" r=\"4.2\" fill=\"#ffd94a\" stroke=\"#c9a227\" stroke-width=\"1.4\"/></svg>", name: 'Appraisal Course', unlock: 2, cost: 20, desc: 'Learn to price at a glance: appraisal ranges are roughly <b>halved</b>, and the estimate’s centre sits much closer to the truth.' },
   { id: 'shelf',     svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><rect x=\"7\" y=\"9\" width=\"30\" height=\"43\" fill=\"#7d5a30\"/><rect x=\"10\" y=\"12\" width=\"24\" height=\"37\" fill=\"#43301d\"/><line x1=\"10\" y1=\"24\" x2=\"34\" y2=\"24\" stroke=\"#96733d\" stroke-width=\"2.4\"/><line x1=\"10\" y1=\"37\" x2=\"34\" y2=\"37\" stroke=\"#96733d\" stroke-width=\"2.4\"/><rect x=\"13\" y=\"15\" width=\"4.6\" height=\"9\" fill=\"#3fae5a\"/><rect x=\"19\" y=\"14\" width=\"4.6\" height=\"10\" fill=\"#8b4fc4\"/><rect x=\"25\" y=\"15\" width=\"4.6\" height=\"9\" fill=\"#e08a3c\"/><rect x=\"13\" y=\"27\" width=\"4.6\" height=\"10\" fill=\"#8b4fc4\"/><rect x=\"19\" y=\"28\" width=\"4.6\" height=\"9\" fill=\"#3fae5a\"/><rect x=\"40\" y=\"9\" width=\"14\" height=\"43\" fill=\"none\" stroke=\"#c9a35a\" stroke-width=\"2\" stroke-dasharray=\"4 3\"/><circle cx=\"46\" cy=\"45\" r=\"9.4\" fill=\"#ffd94a\"/><path d=\"M46 40 v10 M41 45 h10\" stroke=\"#7a5410\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>", name: 'Extra Shelf', unlock: 2, cost: 30, prereq: 'bookcase', repeatable: true, desc: 'One more bookcase, for your least-shelved genre. The shop fits 8 cases in total.' },
   { id: 'chair',     svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><rect x=\"16\" y=\"7\" width=\"28\" height=\"27\" rx=\"7\" fill=\"#8c3b4a\"/><rect x=\"20\" y=\"11\" width=\"20\" height=\"19\" rx=\"4\" fill=\"#a34a5e\"/><rect x=\"9\" y=\"24\" width=\"42\" height=\"14\" rx=\"5\" fill=\"#a34a5e\"/><rect x=\"9\" y=\"24\" width=\"42\" height=\"6\" rx=\"3\" fill=\"#c96a7a\"/><rect x=\"6\" y=\"19\" width=\"8\" height=\"19\" rx=\"4\" fill=\"#6e2c38\"/><rect x=\"46\" y=\"19\" width=\"8\" height=\"19\" rx=\"4\" fill=\"#6e2c38\"/><rect x=\"24\" y=\"27\" width=\"12\" height=\"8\" rx=\"1\" fill=\"#f3e9d2\" transform=\"rotate(-8 30 31)\"/><rect x=\"14\" y=\"40\" width=\"5\" height=\"9\" fill=\"#5a4326\"/><rect x=\"41\" y=\"40\" width=\"5\" height=\"9\" fill=\"#5a4326\"/></svg>", name: 'Comfy Chair', unlock: 2, cost: 30, desc: 'A reading chair on the floor. One waiting customer can sit — while seated, their patience drains at <b>1/4 speed</b>.' },
   { id: 'speed',     svg: "<svg width=\"60\" height=\"60\" viewBox=\"0 0 60 60\"><path d=\"M3 20 h11 M1.6 27 h9.4\" stroke=\"#ffd94a\" stroke-width=\"3.2\" stroke-linecap=\"round\"/><path d=\"M8 33 C15 32 21 27 26 18 C28 14.6 32.4 14.8 34 18 L36.4 24.6 L50 29.6 C53.4 30.8 53 36 49.6 36.4 L11 38 C7 38.2 5.4 34.6 8 33 Z\" fill=\"#d95f43\"/><rect x=\"6\" y=\"37.4\" width=\"47\" height=\"5\" rx=\"2.4\" fill=\"#f3e9d2\"/><path d=\"M26.4 20.6 l5 3 M23.6 25.6 l5 3\" stroke=\"#f3e9d2\" stroke-width=\"2.4\" stroke-linecap=\"round\"/></svg>", name: 'Comfy Shoes', unlock: 2, cost: 30, desc: 'Comfortable shoes, efficient routes. <b>You move 20% faster.</b>' },
