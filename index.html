@@ -1443,15 +1443,17 @@ function restockStep() {
     const perBook = upgrades.reliable ? 20 : bySupplier ? 25 : 30;   // Reliable Supplier restocks at 20 (Roy, 2026-10-18)
     // Partial restocks (Roy, 2026-10-31, from the Codex gameplay review): once
     // you have a supplier, you may fill only the shelves you pick — per-genre
-    // quantities, defaulting to a full fill. The Mysterious Man still deals
-    // all-or-nothing.
+    // quantities, defaulting to as full as bundles allow. Books come in
+    // bundles of 3 (Roy, 2026-10-31): picks are multiples of 3 only, so a
+    // shelf with 1-2 gaps can't be topped up that night. The Mysterious Man
+    // still deals all-or-nothing.
     const picks = bySupplier ? {} : null;
-    if (picks) for (const g of activeGenres) picks[g] = capacityOf(g) - stockCount(g);
+    if (picks) for (const g of activeGenres) picks[g] = Math.floor((capacityOf(g) - stockCount(g)) / 3) * 3;
     pendingRestock = { empty: emptySlots, total: emptySlots * perBook, perBook, bySupplier, picks };
     stats.restockBy = upgrades.reliable ? 'reliable' : bySupplier ? 'supplier' : 'man';
     const spaces = emptySlots + ' empty space' + (emptySlots === 1 ? '' : 's');
     $('restockBody').innerHTML = bySupplier
-      ? '<b>' + (upgrades.reliable ? 'RELIABLE SUPPLIER' : 'SLEAZY SUPPLIER') + ':</b> “Psst, friend. Gaps on the shelves — <b>' + spaces + '</b>. Pick which shelves I fill tonight: <b>' + pendingRestock.perBook + '</b> ' + COIN + ' a book, and they sell for <b>25</b>.”'
+      ? '<b>' + (upgrades.reliable ? 'RELIABLE SUPPLIER' : 'SLEAZY SUPPLIER') + ':</b> “Psst, friend. Gaps on the shelves — <b>' + spaces + '</b>. Pick which shelves I fill tonight — books come in <b>bundles of 3</b>: <b>' + pendingRestock.perBook + '</b> ' + COIN + ' a book, and they sell for <b>25</b>.”'
       : '<b>MYSTERIOUS MAN:</b> “Psst. Shelves are looking bare — <b>' + spaces + '</b>. I’ll fill every one tonight: <b>30</b> ' + COIN + ' a book. That’s <b>' + pendingRestock.total + '</b> ' + COIN + ' all in. Deal?”';   // Roy: he names only your cost, never the books' sell price — the trap stays hidden
     renderRestockRows();
     syncRestockYes();
@@ -1472,17 +1474,21 @@ function syncRestockYes() {
   $('restockYes').textContent = chosen === 0 ? 'Pick at least one book' : coins >= total ? 'Deal — pay ' + total : 'You can\'t afford ' + total;
   $('restockYes').disabled = chosen === 0 || coins < total;
 }
+function restockBundleMax(g) { return Math.floor((capacityOf(g) - stockCount(g)) / 3) * 3; }   // bundles of 3 (Roy, 2026-10-31)
 function renderRestockRows() {
   const box = $('restockRows');
   if (!pendingRestock || !pendingRestock.picks) { box.innerHTML = ''; return; }
-  box.innerHTML = activeGenres.filter(g => capacityOf(g) - stockCount(g) > 0).map(g =>
-    '<div class="row" style="justify-content:space-between; margin:4px 0;"><span><span class="swatch" style="background:' + GENRE_COLOR[g] + '"></span> ' + GENRE_NAME[g] + ' — ' + (capacityOf(g) - stockCount(g)) + ' empty</span>' +
-    '<span><button onclick="restockPick(\'' + g + '\',-1)">−</button> <b>' + (pendingRestock.picks[g] || 0) + '</b> <button onclick="restockPick(\'' + g + '\',1)">+</button></span></div>').join('');
+  box.innerHTML = activeGenres.filter(g => capacityOf(g) - stockCount(g) > 0).map(g => {
+    const max = restockBundleMax(g);
+    const ctrl = max === 0
+      ? '<span>no full bundle</span>'
+      : '<span><button onclick="restockPick(\'' + g + '\',-1)">−</button> <b>' + (pendingRestock.picks[g] || 0) + '</b> <button onclick="restockPick(\'' + g + '\',1)">+</button></span>';
+    return '<div class="row" style="justify-content:space-between; margin:4px 0;"><span><span class="swatch" style="background:' + GENRE_COLOR[g] + '"></span> ' + GENRE_NAME[g] + ' — ' + (capacityOf(g) - stockCount(g)) + ' empty</span>' + ctrl + '</div>';
+  }).join('');
 }
-function restockPick(g, d) {
+function restockPick(g, d) {   // d is in BUNDLES: each step moves the pick by 3 books
   if (!pendingRestock || !pendingRestock.picks) return;
-  const max = capacityOf(g) - stockCount(g);
-  pendingRestock.picks[g] = Math.max(0, Math.min(max, (pendingRestock.picks[g] || 0) + d));
+  pendingRestock.picks[g] = Math.max(0, Math.min(restockBundleMax(g), (pendingRestock.picks[g] || 0) + d * 3));
   renderRestockRows(); syncRestockYes();
 }
 
