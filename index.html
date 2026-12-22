@@ -330,6 +330,13 @@ function buildCases() {
   left.forEach(g => place(g, leftList));
   right.forEach(g => place(g, rightList));
   OBSTACLES.length = 0; OBSTACLES.push(...cases, BUY_COUNTER, SELL_COUNTER);
+  // The walls are obstacles too (Roy, 2026-12-22): without them the player
+  // slips through the corridors between cases (48px gaps minus the 14px
+  // collision margins leave a 20px slot) and walks along the back wall —
+  // and straight out of the storefront onto the pavement. The back wall's
+  // bottom edge is the cases' bottom edge, so the player stops flush with
+  // the case fronts, gaps included; the storefront starts at its step (544).
+  OBSTACLES.push({ x: -40, y: -140, w: W + 80, h: 140 + 40 + caseHeight() }, { x: -40, y: 544, w: W + 80, h: 140 });
 }
 function casesOf(g) { return cases.filter(c => c.genre === g); }
 // Shelves are SLOTS now (Roy, 2026-10-17): a customer takes a RANDOM book
