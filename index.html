@@ -303,8 +303,8 @@ let marketingActive = false;   // marketing bought last night → the sign + cha
 // Cases are dynamic now: casePlan assigns a genre to each slot in order
 // (Extra Shelf purchases and new genres append slots during a run).
 const SLOT_POS = [ { x: 36, y: 40 }, { x: 816, y: 40 },
-  { x: 176, y: 40 }, { x: 316, y: 40 }, { x: 456, y: 40 }, { x: 596, y: 40 },
-  { x: 316, y: 246 }, { x: 596, y: 246 } ];
+  { x: 192, y: 40 }, { x: 348, y: 40 }, { x: 504, y: 40 }, { x: 660, y: 40 },
+  { x: 348, y: 246 }, { x: 660, y: 246 } ];
 let cases = [];                          // built by buildCases(): {genre,x,y,w,h}
 function caseHeight() { return (upgrades.bookcase || upgrades.bookcase2) ? 174 : 116; }
 function buildCases() {
@@ -312,7 +312,11 @@ function buildCases() {
   // left wall, fiction (purple) grows from the right, poetry and comics
   // fill the middle in that order — a genre's shelves are never scattered
   // among another genre's.
-  const A = { x: 36, y: 40 }, B = { x: 176, y: 40 }, C = { x: 316, y: 40 }, D = { x: 456, y: 40 }, E = { x: 596, y: 40 }, F = { x: 816, y: 40 }, G = { x: 316, y: 246 }, H = { x: 596, y: 246 };
+  // Back wall is an EVEN grid (Roy, 2026-12-22 — the old grid stepped 140px
+  // five times then jumped 220 to the right-wall slot, so the second fiction
+  // case sat 112px from the first while non-fiction cases sat 32px apart):
+  // six slots at a 156px step, 48px gaps, 36px margins both ends.
+  const A = { x: 36, y: 40 }, B = { x: 192, y: 40 }, C = { x: 348, y: 40 }, D = { x: 504, y: 40 }, E = { x: 660, y: 40 }, F = { x: 816, y: 40 }, G = { x: 348, y: 246 }, H = { x: 660, y: 246 };
   const leftList = [A, B, C, D], rightList = [F, E, D, C], spill = [G, H];
   const left = ['green', 'poetry'].flatMap(g => casePlan.filter(x => x === g));
   const right = ['purple', 'comics'].flatMap(g => casePlan.filter(x => x === g));
@@ -343,9 +347,9 @@ function capacityOf(g) { return casesOf(g).length * caseCap(); }
 // Space kept free for six more (skinny) bookshelves — layout data only,
 // deliberately NOT drawn (Roy: no gray outlines).
 const RESERVED_SLOTS = [
-  { x: 176, y: 40,  w: 108, h: 116 }, { x: 316, y: 40,  w: 108, h: 116 },
-  { x: 456, y: 40,  w: 108, h: 116 }, { x: 596, y: 40,  w: 108, h: 116 },
-  { x: 316, y: 246, w: 108, h: 116 }, { x: 596, y: 246, w: 108, h: 116 }
+  { x: 192, y: 40,  w: 108, h: 116 }, { x: 348, y: 40,  w: 108, h: 116 },
+  { x: 504, y: 40,  w: 108, h: 116 }, { x: 660, y: 40,  w: 108, h: 116 },
+  { x: 348, y: 246, w: 108, h: 116 }, { x: 660, y: 246, w: 108, h: 116 }
 ];
 const BUY_COUNTER  = { x: 90,  y: 420, w: 300, h: 52 };   // moved up a bit (Roy, 2026-10-16) so the counters clear the door
 const SELL_COUNTER = { x: 570, y: 420, w: 300, h: 52 };
